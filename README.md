@@ -137,6 +137,8 @@ python -m scripts.evaluate --archive /path/to/images.tar.gz --images /tmp/onnx-p
 
 The evaluator extracts the 50 selected images. It runs inference offline and reports top-1 accuracy, counts by breed, and each prediction with its expected label. To reuse the extracted images, omit `--archive`. To evaluate a staged model, pass `--packages /path/to/models --version VERSION`.
 
+See the [EfficientNet and MobileNetV2 comparison](evaluation/comparison.md) for results and reproduction steps.
+
 ## Asset sources
 
 - The bundled [EfficientNet-Lite4 ONNX model](https://huggingface.co/onnxmodelzoo/efficientnet-lite4-11-int8) uses the [published TensorFlow TPU ImageNet label map](https://storage.googleapis.com/cloud-tpu-checkpoints/efficientnet/eval_data/labels_map.txt).
