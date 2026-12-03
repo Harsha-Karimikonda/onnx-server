@@ -1,0 +1,17 @@
+services:
+  inference:
+    environment:
+      MODEL_ADMIN_TOKEN: ${MODEL_ADMIN_TOKEN:?Set a model administration token}
+      MODEL_PACKAGES_PATH: /model-packages
+      MODEL_STATE_PATH: /var/lib/onnx-server/active.json
+    volumes:
+      - type: bind
+        source: ${MODEL_PACKAGES_DIR:-./models}
+        target: /model-packages
+        read_only: true
+        bind:
+          create_host_path: false
+      - model_state:/var/lib/onnx-server
+
+volumes:
+  model_state:
