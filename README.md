@@ -17,7 +17,7 @@ For a Python-only run, use Python 3.12, install `requirements.txt`, then run `py
 | Path | Contents |
 | --- | --- |
 | `onnx_server/` | FastAPI routes, inference, model registry, bundled model and labels, and browser assets |
-| `tests/` | Smoke tests and sample images |
+| `tests/` and `scripts/` | Smoke tests, sample images, and the benchmark runner |
 | `docker-compose.yml` and `compose.models.yml` | Default deployment and optional model registry |
 | `prometheus/` | Configuration for the optional monitoring profile |
 | `legacy/go-gateway/` | Archived Go gateway and original template |
@@ -35,6 +35,28 @@ curl --fail-with-body http://localhost:8080/predict \
 The response includes `predicted_label`, `confidence` from 0 to 1, and `model_version`. The file limit is 8 MiB and the decoded image limit is 16 megapixels. `POST /train` is a deprecated alias for prediction. Use `GET /readyz` for readiness and `GET /metrics` for Prometheus metrics.
 
 Existing JSON clients can send `{"image_url":"https://example.org/photo.png"}` after the operator adds the exact public HTTPS hostname to the comma-separated `ALLOWED_IMAGE_HOSTS` setting. URL fetching is disabled by default. The service accepts direct HTTPS responses from public IP addresses using port 443.
+
+## Verify and measure
+
+```sh
+python3 tests/smoke.py
+python3 scripts/benchmark.py
+docker compose exec -T inference grep VmHWM /proc/1/status
+```
+
+The benchmark uses two local images, six warmup requests, and 96 timed predictions at each of three concurrency levels. For comparison, start the same service with `ORT_INTRA_THREADS=0 docker compose up --wait --force-recreate` and repeat with `ORT_INTRA_THREADS=2`. The Compose default limits the service to four CPU cores, 768 MiB of memory, and four in-flight predictions. `MAX_INFLIGHT` and `ORT_INTRA_THREADS` are adjustable. The service logs model load time at startup.
+
+On Apple silicon, each setting was tested in two fresh containers. All runs served both fixtures with the expected labels and zero errors.
+
+| Concurrent clients | Automatic ONNX threading p95 | Two threads p95 | Two threads throughput |
+| --- | ---: | ---: | ---: |
+| 1 | 88–97 ms | 13 ms | 87 predictions/s |
+| 4 | 180–187 ms | 35–36 ms | 164–167 predictions/s |
+| 8 | 267–291 ms | 51–52 ms | 182–185 predictions/s |
+
+Peak process RSS was approximately 177 MiB in the thread comparison. The final build measured approximately 188 MiB at peak and a p95 of 51 ms at eight concurrent requests. With the image already built, a fresh container reached Compose readiness in about 2 seconds and initialized the model in about 31 ms. These results describe the local fixtures and Docker allocation.
+
+To start optional monitoring, run `docker compose --profile monitoring up --wait`. Prometheus is on [localhost:19090](http://localhost:19090) and Grafana is on [localhost:3000](http://localhost:3000). In Grafana, use `http://prometheus:9090` as the Prometheus data source URL. Prediction stage timings cover image decoding, preprocessing, and inference.
 
 ## Activate and roll back model versions
 
@@ -92,6 +114,8 @@ curl --fail-with-body -X POST http://localhost:8080/admin/models/rollback \
 ```
 
 Activation verifies the model tensor contract and runs the smoke prediction before switching sessions. Failed candidates leave the active model serving. In-flight predictions finish with their original session. Active and previous versions survive container restarts in the Compose volume. Keep both package directories available for startup and rollback. The built-in model is available as `efficientnet-lite4-int8`.
+
+The registry was also exercised with [MobileNetV2-7 from the ONNX Model Zoo](https://huggingface.co/onnxmodelzoo/mobilenetv2-7). Both models classified Chelsea as Egyptian cat. In a side-by-side run with eight clients, EfficientNet served 161 predictions/s at 61 ms p95 and MobileNet served 138 predictions/s at 74 ms p95. The two fixtures are for throughput and regression checks. Accuracy comparisons require a labeled evaluation set.
 
 ## Asset sources
 
