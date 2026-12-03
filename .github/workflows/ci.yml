@@ -1,0 +1,41 @@
+name: Inference smoke tests
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the default deployment
+        run: |
+          docker compose up --build --wait
+          python3 tests/smoke.py
+          docker run --rm -i --network none "$(docker compose images -q inference)" \
+            python -c 'import sys; from pathlib import Path; from onnx_server.model_registry import ModelRegistry; assert ModelRegistry(2, Path("models"), None).active.predict(sys.stdin.buffer.read())["predicted_label"] == "Egyptian cat"' \
+            < tests/fixtures/chelsea.png
+          docker compose restart inference
+          docker compose up --wait
+          python3 tests/smoke.py
+          docker compose down
+      - name: Verify model activation and rollback
+        env:
+          COMPOSE_FILE: docker-compose.yml:compose.models.yml
+        run: |
+          export MODEL_ADMIN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+          export MODEL_PACKAGES_DIR="$RUNNER_TEMP/onnx-model-packages"
+          python3 tests/smoke.py --prepare-packages "$MODEL_PACKAGES_DIR"
+          docker compose up --wait
+          python3 tests/smoke.py --registry activate
+          docker compose restart inference
+          docker compose up --wait
+          python3 tests/smoke.py --registry rollback
+      - name: Show service logs on failure
+        if: failure()
+        run: docker compose logs

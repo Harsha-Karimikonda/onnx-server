@@ -1,147 +1,123 @@
-# Image Prediction Platform (Go + Python + Docker + Prometheus/Grafana)
+# ONNX Image Prediction Server
 
-This project provides a web service for image prediction using an ONNX model with:
-- A Go service that serves the UI, proxies predictions to the Python service, supports model upload, exposes `/metrics`.
-- A Python FastAPI service that performs image inference via ONNX Runtime, serves the UI and exposes `/metrics`.
-- Docker Compose to run both services plus Prometheus and Grafana.
+A local, CPU-first image classifier with a browser UI, a FastAPI API, and ONNX Runtime. The default deployment includes EfficientNet-Lite4 INT8 and its full ImageNet label map.
 
-## Features
+## Run
 
-- Go backend (HTTP server, static files, `/upload`, `/train`, `/metrics`).
-- Python FastAPI prediction service with endpoints `/predict`, `/train`, `/gpu_util`, `/metrics`, and UI at `/`.
-- Static frontend in `static/`.
-- Prometheus metrics for both services, scrape-ready via Docker Compose.
-- Grafana for visualization.
-
-## Project Structure
-
-```
-.
-├── main.go                    # Go backend server (serves UI, /train proxy, /upload, /metrics)
-├── main.py                    # Python FastAPI app (UI, /predict, /train, /gpu_util, /metrics)
-├── train.py                   # (Optional) extra Python script referenced in Dockerfile
-├── gpu_util.py                # (Optional) GPU utility
-├── static/
-│   ├── index.html
-│   ├── script.js
-│   └── style.css
-├── Dockerfile                 # Multi-stage image producing Go binary and Python app artifacts
-├── docker-compose.yml         # Orchestrates app_go, app_py, prometheus, grafana
-└── prometheus/
-    └── prometheus.yml         # Prometheus scrape configuration
+```sh
+docker compose up --build --wait
 ```
 
-## Quick Start (Docker Compose)
+Open [the browser UI](http://localhost:8080/) and choose a JPEG, PNG, or WebP file. The demo binds to loopback. Set `APP_PORT` to use a different local port.
 
-Requirements:
-- Docker and Docker Compose
+For a Python-only run, use Python 3.12, install `requirements.txt`, then run `python -m uvicorn onnx_server.api:app --port 8080`. The `main:app` entry point also works.
 
-Build and run the full stack:
-```bash
-docker compose up --build
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `onnx_server/` | FastAPI routes, inference, model registry, bundled model and labels, and browser assets |
+| `tests/` and `scripts/` | Smoke tests, sample images, and the benchmark runner |
+| `docker-compose.yml` and `compose.models.yml` | Default deployment and optional model registry |
+| `prometheus/` | Configuration for the optional monitoring profile |
+| `legacy/go-gateway/` | Archived Go gateway and original template |
+
+## Predict
+
+Send the image bytes as the request body.
+
+```sh
+curl --fail-with-body http://localhost:8080/predict \
+  -H 'Content-Type: image/png' \
+  --data-binary @tests/fixtures/chelsea.png
 ```
 
-Services (default ports):
-- Go app: http://localhost:8080 (UI at /, metrics at /metrics)
-- Python app: http://localhost:8000 (UI at /, predict at /predict, metrics at /metrics)
-- Prometheus: http://localhost:19090
-- Grafana: http://localhost:3000 (default admin/admin unless changed)
+The response includes `predicted_label`, `confidence` from 0 to 1, and `model_version`. The file limit is 8 MiB and the decoded image limit is 16 megapixels. `POST /train` is a deprecated alias for prediction. Use `GET /readyz` for readiness and `GET /metrics` for Prometheus metrics.
 
-If port 8000 is already in use (e.g., from a locally running uvicorn), stop it first:
-```bash
-# kill any process on port 8000
-lsof -i :8000 -t | xargs -r kill -9
+Existing JSON clients can send `{"image_url":"https://example.org/photo.png"}` after the operator adds the exact public HTTPS hostname to the comma-separated `ALLOWED_IMAGE_HOSTS` setting. URL fetching is disabled by default. The service accepts direct HTTPS responses from public IP addresses using port 443.
+
+## Verify and measure
+
+```sh
+python3 tests/smoke.py
+python3 scripts/benchmark.py
+docker compose exec -T inference grep VmHWM /proc/1/status
 ```
-Then run `docker compose up --build` again.
 
-## Running Locally Without Docker
+The benchmark uses two local images, six warmup requests, and 96 timed predictions at each of three concurrency levels. For comparison, start the same service with `ORT_INTRA_THREADS=0 docker compose up --wait --force-recreate` and repeat with `ORT_INTRA_THREADS=2`. The Compose default limits the service to four CPU cores, 768 MiB of memory, and four in-flight predictions. `MAX_INFLIGHT` and `ORT_INTRA_THREADS` are adjustable. The service logs model load time at startup.
 
-Python FastAPI (requires Python 3.10+):
-```bash
-# using a venv
-python -m venv .venv
-source .venv/bin/activate
-pip install fastapi "uvicorn[standard]" onnxruntime pillow numpy requests pydantic prometheus-client
-uvicorn main:app --host 0.0.0.0 --port 8000
+On Apple silicon, each setting was tested in two fresh containers. All runs served both fixtures with the expected labels and zero errors.
+
+| Concurrent clients | Automatic ONNX threading p95 | Two threads p95 | Two threads throughput |
+| --- | ---: | ---: | ---: |
+| 1 | 88–97 ms | 13 ms | 87 predictions/s |
+| 4 | 180–187 ms | 35–36 ms | 164–167 predictions/s |
+| 8 | 267–291 ms | 51–52 ms | 182–185 predictions/s |
+
+Peak process RSS was approximately 177 MiB in the thread comparison. The final build measured approximately 188 MiB at peak and a p95 of 51 ms at eight concurrent requests. With the image already built, a fresh container reached Compose readiness in about 2 seconds and initialized the model in about 31 ms. These results describe the local fixtures and Docker allocation.
+
+To start optional monitoring, run `docker compose --profile monitoring up --wait`. Prometheus is on [localhost:19090](http://localhost:19090) and Grafana is on [localhost:3000](http://localhost:3000). In Grafana, use `http://prometheus:9090` as the Prometheus data source URL. Prediction stage timings cover image decoding, preprocessing, and inference.
+
+## Activate and roll back model versions
+
+The optional model registry accepts packages staged by the local operator. Keep each package directory immutable while deployed. Use trusted, self-contained ONNX models with one float32 RGB input and one float32 classification output, using a batch size of one.
+
+```text
+models/
+└── example-v2/
+    ├── model.onnx
+    ├── labels.json
+    ├── manifest.json
+    └── smoke.png
 ```
-- UI: http://localhost:8000/
-- Predict:
-```bash
-curl -X POST http://localhost:8000/predict \
-  -H "Content-Type: application/json" \
-  -d '{"image_url":"https://example.com/image.jpg"}'
+
+`labels.json` is an array of class names in output-index order. The manifest requires the expected top label for `smoke.png`. Omit `preprocessing` to use the EfficientNet defaults, or supply settings for the model as shown below.
+
+```json
+{
+  "smoke_label": "Egyptian cat",
+  "preprocessing": {
+    "height": 224,
+    "width": 224,
+    "layout": "NHWC",
+    "crop_fraction": 0.875,
+    "pixel_offset": [127, 127, 127],
+    "pixel_scale": [128, 128, 128],
+    "output": "probabilities"
+  }
+}
 ```
-- Metrics: http://localhost:8000/metrics
-- GPU util (if `nvidia-smi` available): http://localhost:8000/gpu_util
 
-Go server:
-```bash
-go mod tidy
-go run main.go
+The server preserves aspect ratio and center-crops the resized image. Channel normalization is `(pixel - pixel_offset) / pixel_scale`. Supported layouts are `NHWC` and `NCHW`. Set `output` to `logits` if the server should apply softmax.
+
+Start the local deployment with the registry override and a private bearer token.
+
+```sh
+mkdir -p models
+export MODEL_ADMIN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker compose -f docker-compose.yml -f compose.models.yml up --build --wait
 ```
-- UI: http://localhost:8080/
-- Train proxy: POST http://localhost:8080/train
-- Upload model: POST http://localhost:8080/upload (multipart/form-data)
-- Metrics: http://localhost:8080/metrics
 
-## API Summary
+Activate a staged version and check the active and previous versions.
 
-Python (FastAPI):
-- GET `/` -> serves UI (`static/index.html`)
-- POST `/predict` -> body: `{"image_url": "<URL>"}`; returns `{"predicted_label": "...", "confidence": <float>}`
-- POST `/train` -> same as `/predict` (legacy alias)
-- GET `/gpu_util` -> returns `{"utilization":"<nvidia-smi output>"}` or 500 if not available
-- GET `/metrics` -> Prometheus metrics
+```sh
+curl --fail-with-body http://localhost:8080/admin/models/activate \
+  -H "Authorization: Bearer $MODEL_ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"version":"example-v2"}'
 
-Go:
-- GET `/` -> serves UI
-- POST `/train` -> proxies to Python `/train` with request body
-- POST `/upload` -> accepts model (required) and labels (optional) files, updates model paths
-- GET `/metrics` -> Prometheus metrics
+curl --fail-with-body http://localhost:8080/admin/models \
+  -H "Authorization: Bearer $MODEL_ADMIN_TOKEN"
 
-## Prometheus and Grafana
+curl --fail-with-body -X POST http://localhost:8080/admin/models/rollback \
+  -H "Authorization: Bearer $MODEL_ADMIN_TOKEN"
+```
 
-### Prometheus
+Activation verifies the model tensor contract and runs the smoke prediction before switching sessions. Failed candidates leave the active model serving. In-flight predictions finish with their original session. Active and previous versions survive container restarts in the Compose volume. Keep both package directories available for startup and rollback. The built-in model is available as `efficientnet-lite4-int8`.
 
-*   **UI (Graph):** [http://localhost:19090/](http://localhost:19090/)
-*   **Configuration:** [`prometheus/prometheus.yml`](prometheus/prometheus.yml)
-*   **Scrape Targets:**
-    *   `app_go:8080` (Go service)
-    *   `app_py:8000` (Python service)
-*   **Metrics Exposed:**
-    *   Go: `http_requests_total`, `http_request_duration_seconds`
-    *   Python: `py_http_requests_total`, `py_http_request_duration_seconds`
+The registry was also exercised with [MobileNetV2-7 from the ONNX Model Zoo](https://huggingface.co/onnxmodelzoo/mobilenetv2-7). Both models classified Chelsea as Egyptian cat. In a side-by-side run with eight clients, EfficientNet served 161 predictions/s at 61 ms p95 and MobileNet served 138 predictions/s at 74 ms p95. The two fixtures are for throughput and regression checks. Accuracy comparisons require a labeled evaluation set.
 
-#### Querying Prometheus API for JSON
+## Asset sources
 
-To get raw JSON data from Prometheus, you can use its HTTP API.
-
-*   **Instant Query:**
-    ```bash
-    curl 'http://localhost:19090/api/v1/query?query=up'
-    ```
-*   **Range Query (last 5 minutes):**
-    ```bash
-    curl 'http://localhost:19090/api/v1/query_range?query=py_http_requests_total&start=$(date -u -d "-5 min" +%FT%TZ)&end=$(date -u +%FT%TZ)&step=15s'
-    ```
-*   **View All Targets:** [http://localhost:19090/api/v1/targets](http://localhost:19090/api/v1/targets)
-
-### Grafana
-
-*   **UI:** [http://localhost:3000](http://localhost:3000) (default login: `admin`/`admin`)
-*   **Data Persistence:** Grafana's data is persisted in a Docker named volume (`grafana_data`), which is managed by Docker.
-
-#### Connecting Grafana to Prometheus
-
-When adding Prometheus as a data source in the Grafana UI, you must use the Docker service name, not `localhost`.
-
-1.  Navigate to **Connections** > **Data sources**.
-2.  Select **Prometheus**.
-3.  For the **Prometheus server URL**, enter: `http://prometheus:9090`
-4.  Click **Save & Test**. You should see a "Data source is working" confirmation.
-
-## Model and Labels
-
-- Default ONNX model expected by Python: `efficientnet-lite4-11-int8.onnx` in the working directory.
-- Labels: Python tries to fetch ImageNet 1k labels at startup; if offline, it falls back to a tiny map (indices 0–2). For reliability, provide a full local labels file and modify the code to load it.
-- Go service can upload a new model and optional labels via `/upload`.
+- The bundled [EfficientNet-Lite4 ONNX model](https://huggingface.co/onnxmodelzoo/efficientnet-lite4-11-int8) uses the [published TensorFlow TPU ImageNet label map](https://storage.googleapis.com/cloud-tpu-checkpoints/efficientnet/eval_data/labels_map.txt).
+- The [scikit-image test images](https://scikit-image.org/docs/stable/api/skimage.data.html) are Chelsea by Stefan van der Walt (CC0) and NASA's photograph of Eileen Collins (public domain).
