@@ -36,6 +36,9 @@ jobs:
           docker compose restart inference
           docker compose up --wait
           python3 tests/smoke.py --registry rollback
+          python3 scripts/modelctl.py status
+          python3 scripts/modelctl.py activate candidate
+          python3 scripts/modelctl.py rollback
       - name: Show service logs on failure
         if: failure()
         run: docker compose logs
