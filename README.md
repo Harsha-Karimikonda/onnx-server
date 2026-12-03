@@ -139,6 +139,8 @@ The evaluator extracts the 50 selected images. It runs inference offline and rep
 
 See the [EfficientNet and MobileNetV2 comparison](evaluation/comparison.md) for results and reproduction steps.
 
+The [local workload baseline](evaluation/workload.md) measures the prediction API with all 50 images at three concurrency levels.
+
 ## Asset sources
 
 - The bundled [EfficientNet-Lite4 ONNX model](https://huggingface.co/onnxmodelzoo/efficientnet-lite4-11-int8) uses the [published TensorFlow TPU ImageNet label map](https://storage.googleapis.com/cloud-tpu-checkpoints/efficientnet/eval_data/labels_map.txt).
