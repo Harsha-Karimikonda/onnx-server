@@ -117,6 +117,18 @@ Activation verifies the model tensor contract and runs the smoke prediction befo
 
 The registry was also exercised with [MobileNetV2-7 from the ONNX Model Zoo](https://huggingface.co/onnxmodelzoo/mobilenetv2-7). Both models classified Chelsea as Egyptian cat. In a side-by-side run with eight clients, EfficientNet served 161 predictions/s at 61 ms p95 and MobileNet served 138 predictions/s at 74 ms p95. The two fixtures are for throughput and regression checks. Accuracy comparisons require a labeled evaluation set.
 
+## Evaluate accuracy
+
+The evaluation manifest selects ten Oxford-IIIT Pet images for each of five breeds with ImageNet labels. It records the source archive and its SHA-256. The sample measures breed classification under these conditions.
+
+Download `images.tar.gz` from the [Oxford-IIIT Pet dataset](https://www.robots.ox.ac.uk/~vgg/data/pets/). With the Python dependencies installed, run this from the repository root.
+
+```sh
+python -m scripts.evaluate --archive /path/to/images.tar.gz --images /tmp/onnx-pets > evaluation.json
+```
+
+The evaluator extracts the 50 selected images. It runs inference offline and reports top-1 accuracy, counts by breed, and each prediction with its expected label. To reuse the extracted images, omit `--archive`. To evaluate a staged model, pass `--packages /path/to/models --version VERSION`.
+
 ## Asset sources
 
 - The bundled [EfficientNet-Lite4 ONNX model](https://huggingface.co/onnxmodelzoo/efficientnet-lite4-11-int8) uses the [published TensorFlow TPU ImageNet label map](https://storage.googleapis.com/cloud-tpu-checkpoints/efficientnet/eval_data/labels_map.txt).

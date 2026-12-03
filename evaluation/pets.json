@@ -1,0 +1,14 @@
+{
+  "source": "https://www.robots.ox.ac.uk/~vgg/data/pets/",
+  "archive": "https://thor.robots.ox.ac.uk/datasets/pets/images.tar.gz",
+  "archive_sha256": "67195c5e1c01f1ab5f9b6a5d22b8c27a580d896ece458917e61d459337fa318d",
+  "images_per_breed": 10,
+  "sample_indices": {"Siamese": [5, 6, 9, 14, 17, 18, 19, 20, 21, 22]},
+  "breeds": {
+    "Persian": ["Persian cat"],
+    "Siamese": ["Siamese cat, Siamese"],
+    "beagle": ["beagle"],
+    "boxer": ["boxer"],
+    "pug": ["pug, pug-dog"]
+  }
+}
