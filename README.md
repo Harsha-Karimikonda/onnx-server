@@ -98,7 +98,15 @@ export MODEL_ADMIN_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urls
 docker compose -f docker-compose.yml -f compose.models.yml up --build --wait
 ```
 
-Activate a staged version and check the active and previous versions.
+With the same `MODEL_ADMIN_TOKEN` in your shell, use the operator CLI to check status, activate a staged version, or roll back. Each command confirms the active version through the readiness endpoint.
+
+```sh
+python scripts/modelctl.py status
+python scripts/modelctl.py activate example-v2
+python scripts/modelctl.py rollback
+```
+
+Use `--url` before the command to select a different server. The same operations are also available through the HTTP API.
 
 ```sh
 curl --fail-with-body http://localhost:8080/admin/models/activate \
