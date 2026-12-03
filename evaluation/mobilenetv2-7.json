@@ -1,0 +1,1 @@
+{"smoke_label":"Egyptian cat","preprocessing":{"layout":"NCHW","pixel_offset":[123.675,116.28,103.53],"pixel_scale":[58.395,57.12,57.375],"output":"logits"}}
