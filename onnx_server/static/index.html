@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Image Prediction</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script src="/static/script.js" defer></script>
+</head>
+<body>
+    <main class="container">
+        <h1>Image Prediction</h1>
+        <form id="predictionForm">
+            <label for="imageFile">Image file</label>
+            <input type="file" id="imageFile" accept="image/jpeg,image/png,image/webp" required>
+            <p>JPEG, PNG, or WebP up to 8 MiB and 16 megapixels.</p>
+            <button type="submit" id="predictBtn">Predict</button>
+        </form>
+        <img id="imagePreview" alt="Selected image" hidden>
+        <p id="result" role="status"></p>
+        <p id="modelVersion" hidden></p>
+    </main>
+</body>
+</html>
